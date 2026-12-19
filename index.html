@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#031a06">
+<title>Power Level Scouter</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+:root { --g: #5dff6a; --gd: rgba(93,255,106,.18); --bg: #031a06; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; -webkit-user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: var(--g);
+  font-family: ui-monospace, "SF Mono", Menlo, Consolas, "Roboto Mono", monospace; }
+#app { position: fixed; inset: 0; overflow: hidden; }
+video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; filter: grayscale(1) contrast(1.2) brightness(.9); }
+#nocam { position: absolute; inset: 0; background: var(--bg);
+  background-image: linear-gradient(var(--gd) 1px, transparent 1px), linear-gradient(90deg, var(--gd) 1px, transparent 1px);
+  background-size: 40px 40px; animation: grid 6s linear infinite; }
+@keyframes grid { to { background-position: 0 40px, 40px 0; } }
+.cam #nocam { display: none; }
+#lens { position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(ellipse at 50% 45%, rgba(40,255,80,.28), rgba(0,90,20,.55) 70%, rgba(0,30,8,.85)); }
+#lens::after { content: ""; position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg, rgba(0,0,0,.18) 0 2px, transparent 2px 4px); }
+#hud { position: absolute; inset: 0; pointer-events: none; }
+.corner { position: absolute; width: 54px; height: 54px; border: 4px solid var(--g); }
+.tl { top: 14px; left: 14px; border-right: 0; border-bottom: 0; }
+.tr { top: 14px; right: 14px; border-left: 0; border-bottom: 0; }
+.bl { bottom: 14px; left: 14px; border-right: 0; border-top: 0; }
+.br { bottom: 14px; right: 14px; border-left: 0; border-top: 0; }
+#topbar { position: absolute; top: 22px; left: 82px; right: 82px; display: flex; justify-content: space-between;
+  font-size: 14px; letter-spacing: 2px; text-shadow: 0 0 6px var(--g); }
+#reticle { position: absolute; left: 50%; top: 38%; width: 62vmin; height: 62vmin; transform: translate(-50%,-50%); pointer-events: none; }
+#reticle .ring { position: absolute; inset: 0; border-radius: 50%; border: 3px dashed var(--g); opacity: .8; }
+#reticle .ring2 { position: absolute; inset: 14%; border-radius: 50%; border: 2px solid var(--g); opacity: .5; }
+#reticle .cross::before, #reticle .cross::after { content: ""; position: absolute; background: var(--g); opacity: .7; }
+#reticle .cross::before { left: 50%; top: 30%; bottom: 30%; width: 2px; margin-left: -1px; }
+#reticle .cross::after { top: 50%; left: 30%; right: 30%; height: 2px; margin-top: -1px; }
+.scanning #reticle .ring { animation: spin 1.2s linear infinite; }
+.scanning #reticle .ring2 { animation: pulse .5s ease-in-out infinite alternate; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse { from { transform: scale(.9); } to { transform: scale(1.05); } }
+#sweep { position: absolute; left: 0; right: 0; height: 4px; top: 0; background: var(--g); box-shadow: 0 0 18px var(--g); opacity: 0; pointer-events: none; }
+.scanning #sweep { opacity: .9; animation: sweep 1.1s ease-in-out infinite alternate; }
+@keyframes sweep { from { top: 8%; } to { top: 72%; } }
+#readout { position: absolute; left: 0; right: 0; top: 64%; text-align: center; transform: translateY(-50%); pointer-events: none; }
+#label { font-size: 18px; letter-spacing: 4px; text-shadow: 0 0 6px var(--g); min-height: 24px; }
+#num { font-size: 19vmin; font-weight: 800; line-height: 1.05; text-shadow: 0 0 14px var(--g), 0 0 2px #fff; font-variant-numeric: tabular-nums; min-height: 1.05em; }
+#sub { font-size: 16px; letter-spacing: 3px; min-height: 22px; margin-top: 6px; }
+#controls { position: absolute; left: 0; right: 0; bottom: calc(30px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
+button { font: inherit; color: var(--bg); background: var(--g); border: 0; border-radius: 999px; cursor: pointer; }
+#scan { font-size: 28px; font-weight: 800; letter-spacing: 6px; padding: 18px 64px; box-shadow: 0 0 22px var(--g); }
+#bday { font-size: 17px; font-weight: 700; letter-spacing: 1px; padding: 10px 24px; background: rgba(0,0,0,.35); color: var(--g); border: 2px solid var(--g); }
+button:active { transform: scale(.96); }
+.busy #controls { visibility: hidden; }
+#gear { position: absolute; top: 72px; right: 22px; width: 44px; height: 44px; font-size: 22px; background: transparent; color: var(--g); border: 2px solid var(--g); opacity: .7; }
+.busy #gear { display: none; }
+
+/* overload */
+.danger { --g: #ff4b3e; --gd: rgba(255,75,62,.2); }
+.danger #lens { background: radial-gradient(ellipse at 50% 45%, rgba(255,40,30,.3), rgba(120,0,0,.6) 70%, rgba(40,0,0,.9)); }
+.shake #app { animation: shake .09s linear infinite; }
+@keyframes shake { 0%{transform:translate(0,0)} 25%{transform:translate(-7px,4px)} 50%{transform:translate(6px,-5px)} 75%{transform:translate(-4px,-6px)} 100%{transform:translate(5px,6px)} }
+#flash { position: absolute; inset: 0; background: #ff1a0a; opacity: 0; pointer-events: none; }
+.flash #flash { animation: flash .25s steps(2) infinite; }
+@keyframes flash { 50% { opacity: .35; } }
+#errors { position: absolute; inset: 0; pointer-events: none; }
+.err { position: absolute; width: min(78vw, 340px); background: #1b0000; border: 3px solid #ff4b3e; color: #ffd9d6;
+  box-shadow: 0 0 24px rgba(255,60,40,.8); font-size: 15px; transform: rotate(var(--rot)); animation: pop .18s ease-out; }
+.err b { display: block; background: #ff4b3e; color: #1b0000; padding: 4px 8px; letter-spacing: 2px; font-size: 14px; }
+.err span { display: block; padding: 10px; font-weight: 700; }
+@keyframes pop { from { transform: scale(.3) rotate(var(--rot)); } to { transform: scale(1) rotate(var(--rot)); } }
+#big { position: absolute; left: 0; right: 0; top: 42%; text-align: center; font-size: 14vmin; font-weight: 900; line-height: 1.05;
+  color: #fff; text-shadow: 0 0 10px #ff2a1a, 0 0 30px #ff2a1a, 4px 4px 0 #8a0000; transform: translateY(-50%) rotate(-6deg); display: none; pointer-events: none; z-index: 2; }
+.over #big { display: block; animation: zoom .5s ease-out, throb .4s ease-in-out .5s infinite alternate; }
+@keyframes zoom { from { transform: translateY(-50%) rotate(-6deg) scale(4); opacity: 0; } }
+@keyframes throb { to { transform: translateY(-50%) rotate(-6deg) scale(1.08); } }
+#crack { position: absolute; inset: 0; width: 100%; height: 100%; display: none; pointer-events: none; z-index: 3; }
+.broken #crack { display: block; }
+#reboot { position: absolute; left: 0; right: 0; bottom: calc(40px + env(safe-area-inset-bottom)); text-align: center; display: none; z-index: 4; }
+.broken #reboot { display: block; }
+#reboot button { font-size: 22px; font-weight: 800; padding: 16px 40px; background: #ff4b3e; color: #1b0000; letter-spacing: 3px; }
+
+/* power-on, settings, reboot */
+.panel { position: absolute; inset: 0; background: rgba(2,14,4,.96); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 24px; text-align: center; z-index: 10; }
+.panel[hidden] { display: none; }
+.panel h1 { font-size: 30px; letter-spacing: 6px; margin: 0; text-shadow: 0 0 10px var(--g); }
+.panel p { margin: 0; font-size: 16px; line-height: 1.5; max-width: 26em; color: #c9ffcf; }
+#power { font-size: 24px; font-weight: 800; letter-spacing: 4px; padding: 18px 44px; box-shadow: 0 0 22px var(--g); }
+label { font-size: 16px; display: flex; flex-direction: column; gap: 8px; align-items: center; color: #c9ffcf; }
+input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: min(80vw, 320px); background: #021006; color: var(--g); border: 2px solid var(--g); border-radius: 10px; text-align: center; user-select: text; -webkit-user-select: text; }
+.row { display: flex; gap: 12px; flex-wrap: wrap; justify-content: center; }
+.row button { font-size: 18px; font-weight: 700; padding: 12px 24px; }
+.ghost { background: transparent; color: var(--g); border: 2px solid var(--g); }
+#rebooting { position: absolute; inset: 0; background: #000; display: none; flex-direction: column; align-items: center; justify-content: center; gap: 14px; font-size: 20px; letter-spacing: 3px; z-index: 9; }
+.rebooting #rebooting { display: flex; }
+#bar { width: 60vw; height: 14px; border: 2px solid var(--g); }
+#bar i { display: block; height: 100%; width: 0; background: var(--g); }
+.rebooting #bar i { animation: fill 1.6s linear forwards; }
+@keyframes fill { to { width: 100%; } }
+</style>
+</head>
+<body>
+<div id="app">
+  <video id="video" playsinline muted autoplay></video>
+  <div id="nocam"></div>
+  <div id="lens"></div>
+  <div id="flash"></div>
+  <div id="sweep"></div>
+  <div id="hud">
+    <div class="corner tl"></div><div class="corner tr"></div><div class="corner bl"></div><div class="corner br"></div>
+    <div id="topbar"><span id="mode">SCOUTER</span><span id="batt">PWR ▮▮▮▮</span></div>
+  </div>
+  <div id="reticle"><div class="ring"></div><div class="ring2"></div><div class="cross"></div></div>
+  <div id="readout"><div id="label">AIM AT A FIGHTER</div><div id="num"></div><div id="sub"></div></div>
+  <div id="errors"></div>
+  <div id="big">IT'S OVER<br>9,000!!!</div>
+  <svg id="crack" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+    <g stroke="#fff" stroke-width=".5" fill="none" opacity=".85" stroke-linecap="round">
+      <path d="M58 40 L70 22 L76 8 L80 0"/><path d="M58 40 L80 38 L92 30 L100 31"/>
+      <path d="M58 40 L74 56 L82 74 L96 100"/><path d="M58 40 L50 60 L44 78 L40 100"/>
+      <path d="M58 40 L36 46 L20 42 L0 50"/><path d="M58 40 L44 26 L30 12 L22 0"/>
+      <path d="M70 22 L62 14"/><path d="M80 38 L86 48"/><path d="M50 60 L60 66"/><path d="M36 46 L30 58"/>
+      <circle cx="58" cy="40" r="2.5"/><circle cx="58" cy="40" r="5.5" stroke-width=".3"/>
+    </g>
+  </svg>
+  <button id="gear" aria-label="Settings">⚙</button>
+  <div id="controls">
+    <button id="scan">SCAN</button>
+    <button id="bday">This is the Birthday Kid</button>
+  </div>
+  <div id="reboot"><button id="rebootBtn">TAP TO REBOOT</button></div>
+  <div id="rebooting"><div>SCOUTER REBOOTING…</div><div id="bar"><i></i></div></div>
+
+  <div class="panel" id="start">
+    <h1>SCOUTER</h1>
+    <p>Point the back camera at a fighter and press <b>SCAN</b> to read their power level.</p>
+    <button id="power">POWER ON</button>
+    <p style="font-size:14px;opacity:.8">It asks to use the camera. If you say no, it still works with a plain scouter screen.</p>
+  </div>
+
+  <div class="panel" id="settings" hidden>
+    <h1>SETTINGS</h1>
+    <label>Birthday kid's name
+      <input type="text" id="nameIn" maxlength="20" placeholder="Birthday Kid" autocomplete="off">
+    </label>
+    <div class="row">
+      <button id="soundBtn" class="ghost">Sound: on</button>
+      <button id="camBtn" class="ghost">Camera: on</button>
+    </div>
+    <div class="row"><button id="saveBtn">Done</button></div>
+    <p style="font-size:14px;opacity:.8">The name stays on this phone only.</p>
+  </div>
+</div>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const body = document.body;
+  const S = { state: 'off', sound: true, cam: true, name: 'Birthday Kid', timers: [], stream: null, last: null };
+
+  // ---- saved settings (this device only) ----
+  function save() { try {
+    localStorage.setItem('scouter.name', S.name);
+    localStorage.setItem('scouter.sound', S.sound ? 'on' : 'off');
+    localStorage.setItem('scouter.cam', S.cam ? 'on' : 'off');
+  } catch (e) {} }
+  try {
+    const n = localStorage.getItem('scouter.name'); if (n) S.name = n;
+    if (localStorage.getItem('scouter.sound') === 'off') S.sound = false;
+    if (localStorage.getItem('scouter.cam') === 'off') S.cam = false;
+  } catch (e) {}
+  const qn = new URLSearchParams(location.search).get('name');
+  if (qn && qn.trim()) { S.name = qn.trim().slice(0, 20); save(); }
+  function paint() {
+    $('bday').textContent = 'This is ' + (S.name === 'Birthday Kid' ? 'the Birthday Kid' : S.name);
+    $('soundBtn').textContent = 'Sound: ' + (S.sound ? 'on' : 'off');
+    $('camBtn').textContent = 'Camera: ' + (S.cam ? 'on' : 'off');
+  }
+  paint();
+
+  // ---- sound (made in the browser, no files) ----
+  let ac = null;
+  function audio() { if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} }
+    if (ac && ac.state === 'suspended') ac.resume(); return ac; }
+  function tone(freq, dur = .07, type = 'square', vol = .12, slideTo) {
+    if (!S.sound) return; const a = audio(); if (!a) return;
+    const o = a.createOscillator(), g = a.createGain(), t = a.currentTime;
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.0001, t + dur);
+    o.connect(g).connect(a.destination); o.start(t); o.stop(t + dur + .02);
+  }
+  const buzz = p => { try { navigator.vibrate && navigator.vibrate(p); } catch (e) {} };
+
+  // ---- camera + keep the screen awake ----
+  function camOff() { if (S.stream) { S.stream.getTracks().forEach(t => t.stop()); S.stream = null; } $('video').srcObject = null; body.classList.remove('cam'); }
+  async function camOn() {
+    camOff();
+    if (!S.cam || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+    try {
+      S.stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+      $('video').srcObject = S.stream; body.classList.add('cam');
+    } catch (e) { S.stream = null; body.classList.remove('cam'); }
+  }
+  async function awake() { try { if ('wakeLock' in navigator) await navigator.wakeLock.request('screen'); } catch (e) {} }
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && S.state !== 'off') { awake(); if (S.cam && !S.stream) camOn(); }
+  });
+
+  // ---- helpers ----
+  const later = (fn, ms) => S.timers.push(setTimeout(fn, ms));
+  const every = (fn, ms) => S.timers.push(setInterval(fn, ms));
+  function clearAll() { S.timers.forEach(t => { clearTimeout(t); clearInterval(t); }); S.timers = []; }
+  const fmt = n => n.toLocaleString('en-US');
+  const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+  function show(label, num, sub) { $('label').textContent = label; $('num').textContent = num; $('sub').textContent = sub || ''; }
+  const ready = () => S.state === 'idle' || S.state === 'result';
+
+  function idle() {
+    clearAll(); S.state = 'idle';
+    body.className = S.stream ? 'cam' : '';
+    $('errors').innerHTML = ''; $('mode').textContent = 'SCOUTER';
+    show('AIM AT A FIGHTER', '', '');
+  }
+
+  // ---- a normal scan: 1,000 to 3,000 ----
+  function scan() {
+    if (!ready()) return;
+    clearAll(); S.state = 'scanning'; audio();
+    body.classList.add('scanning', 'busy'); $('mode').textContent = 'SCANNING';
+    show('READING POWER LEVEL', '', 'HOLD STILL');
+    every(() => { $('num').textContent = fmt(rnd(100, 9999)).replace(/\d/g, d => Math.random() < .3 ? '▒' : d); }, 70);
+    let gap = 260, t = 0;
+    const beat = () => { tone(1400 + Math.random() * 300, .05); t += gap; gap = Math.max(90, gap * .86); if (t < 2500) later(beat, gap); };
+    beat();
+    later(() => {
+      clearAll(); S.state = 'result';
+      body.classList.remove('scanning', 'busy'); $('mode').textContent = 'TARGET LOCKED';
+      S.last = rnd(1000, 3000);
+      show('POWER LEVEL', fmt(S.last), 'FIGHTER CONFIRMED');
+      tone(880, .12, 'square', .14); later(() => tone(1760, .25, 'square', .14), 120); buzz(80);
+    }, 2700);
+  }
+
+  // ---- the birthday kid: it's over 9,000 ----
+  const ERRS = [
+    ['ERROR 9001', 'POWER LEVEL OUT OF RANGE'],
+    ['WARNING', 'SCOUTER OVERHEATING'],
+    ['ERROR', 'CANNOT COMPUTE'],
+    ['DANGER', 'BIRTHDAY POWER DETECTED'],
+    ['SYSTEM FAILURE', 'NUMBER TOO BIG'],
+    ['ERROR', 'THIS IS NOT A NORMAL FIGHTER'],
+    ['WARNING', 'LENS CRACKING'],
+    ['FATAL ERROR', "IT'S OVER 9,000!!!"]
+  ];
+  function popErr(i) {
+    const [t, m] = ERRS[i], d = document.createElement('div');
+    d.className = 'err'; d.style.setProperty('--rot', rnd(-9, 9) + 'deg');
+    d.style.left = rnd(2, 20) + 'vw'; d.style.top = rnd(6, 62) + 'vh';
+    d.innerHTML = '<b></b><span></span>';
+    d.querySelector('b').textContent = '⚠ ' + t; d.querySelector('span').textContent = m;
+    $('errors').appendChild(d);
+    tone(220, .18, 'sawtooth', .16, 140); buzz(120);
+  }
+  function overload() {
+    if (!ready()) return;
+    clearAll(); S.state = 'overload'; audio();
+    body.classList.add('scanning', 'busy'); $('mode').textContent = 'SCANNING';
+    show('READING POWER LEVEL', '', 'HOLD STILL');
+    const t0 = performance.now();
+    // phase 1: looks like a normal scan, then the number climbs
+    every(() => {
+      const s = (performance.now() - t0) / 1000;
+      if (s < 1.4) { $('num').textContent = fmt(rnd(1000, 3000)); return; }
+      const k = Math.min(1, (s - 1.4) / 3.2), v = Math.round(1000 + 8000 * k * k);
+      $('num').textContent = fmt(v);
+      if (k > .55) { $('label').textContent = 'WARNING: STILL RISING'; $('sub').textContent = 'THIS CAN’T BE RIGHT…'; }
+      if (k > .75) body.classList.add('danger');
+    }, 50);
+    let gap = 260, t = 0;
+    const beat = () => { tone(1300 + t / 6, .05); t += gap; gap = Math.max(40, gap * .9); if (t < 4600) later(beat, gap); };
+    beat();
+    // phase 2: past 9,000, errors everywhere
+    later(() => {
+      clearAll(); S.state = 'over';
+      body.classList.add('danger', 'shake', 'flash', 'over'); $('mode').textContent = '!! OVERLOAD !!';
+      show('POWER LEVEL', '9,001', 'ERROR ERROR ERROR');
+      buzz([300, 80, 300, 80, 600]);
+      every(() => { $('num').textContent = Math.random() < .25 ? '?!?!' : fmt(rnd(9001, 999999)); }, 60);
+      let up = true; every(() => { tone(up ? 900 : 600, .2, 'sawtooth', .13); up = !up; }, 210);
+      ERRS.forEach((_, i) => later(() => popErr(i), 350 + i * 420));
+      // phase 3: the scouter breaks
+      later(() => {
+        clearAll(); S.state = 'broken';
+        body.classList.remove('shake', 'flash', 'scanning');
+        body.classList.add('broken');
+        $('mode').textContent = 'NO SIGNAL'; $('batt').textContent = 'PWR ▯▯▯▯';
+        show('', '', '');
+        tone(1800, .6, 'square', .16, 60); buzz(500);
+      }, 350 + ERRS.length * 420 + 1200);
+    }, 4700);
+  }
+  function reboot() {
+    if (S.state !== 'broken') return;
+    clearAll(); S.state = 'rebooting'; $('errors').innerHTML = '';
+    body.className = 'busy rebooting';
+    tone(300, .3, 'triangle', .12, 900);
+    later(() => { $('batt').textContent = 'PWR ▮▮▮▮'; idle(); tone(1200, .08); later(() => tone(1600, .1), 100); }, 1800);
+  }
+
+  // ---- buttons ----
+  $('power').onclick = async () => { $('start').hidden = true; audio(); tone(600, .15, 'triangle', .12, 1500); awake(); S.state = 'idle'; await camOn(); idle(); };
+  $('scan').onclick = scan;
+  $('bday').onclick = overload;
+  $('rebootBtn').onclick = reboot;
+  $('gear').onclick = () => { if (!ready()) return; $('nameIn').value = S.name === 'Birthday Kid' ? '' : S.name; $('settings').hidden = false; };
+  $('soundBtn').onclick = () => { S.sound = !S.sound; paint(); };
+  $('camBtn').onclick = () => { S.cam = !S.cam; paint(); };
+  $('saveBtn').onclick = async () => {
+    S.name = ($('nameIn').value.trim() || 'Birthday Kid').slice(0, 20);
+    save(); paint(); $('settings').hidden = true;
+    if (!S.cam) camOff(); else if (!S.stream) await camOn();
+    idle();
+  };
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  window.__scouter = S; // read by test_browser.js
+})();
+</script>
+</body>
+</html>
