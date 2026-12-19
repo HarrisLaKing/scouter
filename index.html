@@ -51,7 +51,8 @@ video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cov
 #controls { position: absolute; left: 0; right: 0; bottom: calc(30px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; align-items: center; gap: 14px; }
 button { font: inherit; color: var(--bg); background: var(--g); border: 0; border-radius: 999px; cursor: pointer; }
 #scan { font-size: 28px; font-weight: 800; letter-spacing: 6px; padding: 18px 64px; box-shadow: 0 0 22px var(--g); }
-#bday { font-size: 17px; font-weight: 700; letter-spacing: 1px; padding: 10px 24px; background: rgba(0,0,0,.35); color: var(--g); border: 2px solid var(--g); }
+.hl { display: flex; gap: 28px; }
+.hl button { width: 52px; height: 52px; font-size: 20px; font-weight: 800; background: rgba(0,0,0,.35); color: var(--g); border: 2px solid var(--g); opacity: .75; }
 button:active { transform: scale(.96); }
 .busy #controls { visibility: hidden; }
 #gear { position: absolute; top: 72px; right: 22px; width: 44px; height: 44px; font-size: 22px; background: transparent; color: var(--g); border: 2px solid var(--g); opacity: .7; }
@@ -128,7 +129,7 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
   <button id="gear" aria-label="Settings">⚙</button>
   <div id="controls">
     <button id="scan">SCAN</button>
-    <button id="bday">This is the Birthday Kid</button>
+    <div class="hl"><button id="hi" aria-label="High">H</button><button id="lo" aria-label="Low">L</button></div>
   </div>
   <div id="reboot"><button id="rebootBtn">TAP TO REBOOT</button></div>
   <div id="rebooting"><div>SCOUTER REBOOTING…</div><div id="bar"><i></i></div></div>
@@ -142,15 +143,12 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
 
   <div class="panel" id="settings" hidden>
     <h1>SETTINGS</h1>
-    <label>Birthday kid's name
-      <input type="text" id="nameIn" maxlength="20" placeholder="Birthday Kid" autocomplete="off">
-    </label>
+    <p><b>H</b> = high: over 9,000. <b>L</b> = low: power level 5.</p>
     <div class="row">
       <button id="soundBtn" class="ghost">Sound: on</button>
       <button id="camBtn" class="ghost">Camera: on</button>
     </div>
     <div class="row"><button id="saveBtn">Done</button></div>
-    <p style="font-size:14px;opacity:.8">The name stays on this phone only.</p>
   </div>
 </div>
 
@@ -158,23 +156,18 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
 (() => {
   const $ = id => document.getElementById(id);
   const body = document.body;
-  const S = { state: 'off', sound: true, cam: true, name: 'Birthday Kid', timers: [], stream: null, last: null };
+  const S = { state: 'off', sound: true, cam: true, timers: [], stream: null, last: null };
 
   // ---- saved settings (this device only) ----
   function save() { try {
-    localStorage.setItem('scouter.name', S.name);
     localStorage.setItem('scouter.sound', S.sound ? 'on' : 'off');
     localStorage.setItem('scouter.cam', S.cam ? 'on' : 'off');
   } catch (e) {} }
   try {
-    const n = localStorage.getItem('scouter.name'); if (n) S.name = n;
     if (localStorage.getItem('scouter.sound') === 'off') S.sound = false;
     if (localStorage.getItem('scouter.cam') === 'off') S.cam = false;
   } catch (e) {}
-  const qn = new URLSearchParams(location.search).get('name');
-  if (qn && qn.trim()) { S.name = qn.trim().slice(0, 20); save(); }
   function paint() {
-    $('bday').textContent = 'This is ' + (S.name === 'Birthday Kid' ? 'the Birthday Kid' : S.name);
     $('soundBtn').textContent = 'Sound: ' + (S.sound ? 'on' : 'off');
     $('camBtn').textContent = 'Camera: ' + (S.cam ? 'on' : 'off');
   }
@@ -225,8 +218,8 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
     show('AIM AT A FIGHTER', '', '');
   }
 
-  // ---- a normal scan: 1,000 to 3,000 ----
-  function scan() {
+  // ---- a normal scan: 1,000 to 3,000. L (low) runs the same scan and lands on 5 ----
+  function scan(low) {
     if (!ready()) return;
     clearAll(); S.state = 'scanning'; audio();
     body.classList.add('scanning', 'busy'); $('mode').textContent = 'SCANNING';
@@ -238,6 +231,13 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
     later(() => {
       clearAll(); S.state = 'result';
       body.classList.remove('scanning', 'busy'); $('mode').textContent = 'TARGET LOCKED';
+      if (low === true) {
+        S.last = 5;
+        show('POWER LEVEL', '5', '…IS THIS THING ON?');
+        [520, 490, 460, 330].forEach((f, i) => later(() => tone(f, i === 3 ? .7 : .28, 'triangle', .16, i === 3 ? 250 : null), i * 300));
+        buzz([60, 240, 60]);
+        return;
+      }
       S.last = rnd(1000, 3000);
       show('POWER LEVEL', fmt(S.last), 'FIGHTER CONFIRMED');
       tone(880, .12, 'square', .14); later(() => tone(1760, .25, 'square', .14), 120); buzz(80);
@@ -312,14 +312,14 @@ input[type=text] { font: inherit; font-size: 22px; padding: 10px 14px; width: mi
 
   // ---- buttons ----
   $('power').onclick = async () => { $('start').hidden = true; audio(); tone(600, .15, 'triangle', .12, 1500); awake(); S.state = 'idle'; await camOn(); idle(); };
-  $('scan').onclick = scan;
-  $('bday').onclick = overload;
+  $('scan').onclick = () => scan(false);
+  $('hi').onclick = overload;
+  $('lo').onclick = () => scan(true);
   $('rebootBtn').onclick = reboot;
-  $('gear').onclick = () => { if (!ready()) return; $('nameIn').value = S.name === 'Birthday Kid' ? '' : S.name; $('settings').hidden = false; };
+  $('gear').onclick = () => { if (!ready()) return; $('settings').hidden = false; };
   $('soundBtn').onclick = () => { S.sound = !S.sound; paint(); };
   $('camBtn').onclick = () => { S.cam = !S.cam; paint(); };
   $('saveBtn').onclick = async () => {
-    S.name = ($('nameIn').value.trim() || 'Birthday Kid').slice(0, 20);
     save(); paint(); $('settings').hidden = true;
     if (!S.cam) camOff(); else if (!S.stream) await camOn();
     idle();
